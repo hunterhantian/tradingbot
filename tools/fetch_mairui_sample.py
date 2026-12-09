@@ -14,13 +14,15 @@ https://www.mairuiapi.com/hszsdata :
 - ``concept_tree()`` — index / industry / concept tree
 - ``index_list()`` — exchange index list documented for index history
 - ``index_history(code, period, st=, et=, lt=)`` — index bars.
-  This method has no dividend argument. Paths are labeled ``adjust-index``.
+  This method has no dividend argument. Daily index files are labeled
+  ``adjust-index``. Minute periods (``15`` etc.) are labeled ``adjust-n``
+  (official minute bars are unadjusted only).
 
 Stock daily bars, when added later, should use
 ``stock_history(code, "d", "f", ...)``. Official daily adjustment codes are
 ``n`` unadjusted, ``f`` forward, ``b`` backward, ``fr`` / ``br`` proportional.
-Minute bars are documented as ``n`` only. This script does not fetch them
-and does not build a minute-bar adjustment converter.
+Minute bars are documented as ``n`` only. This script can fetch index
+minute samples but does not build a minute-bar forward-adjustment converter.
 
 The Parquet cache is written under ``data/`` (gitignored) on the machine
 that runs the script. See docs/ARCHITECTURE.md.
@@ -42,10 +44,13 @@ import pandas as pd
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATA_DIR = REPO_ROOT / "data" / "mairui"
 
-# index_history has no adjustment parameter. Record that explicitly so a
-# later stock pull can use a different flag (daily forward adjustment is "f").
+# index_history has no adjustment parameter. Daily index files use
+# adjust-index. Minute files use adjust-n to match the official "minutes
+# are unadjusted only" rule (stock minutes use path dividend=n).
 ADJUST_INDEX = "index"
+ADJUST_UNADJUSTED = "n"
 PERIOD_DAILY = "d"
+PERIOD_MINUTE_CHOICES = ("5", "15", "30", "60")
 SOURCE_INDEX_HISTORY = "index_history"
 
 WATERMARK_COLUMNS = [
@@ -203,8 +208,15 @@ def safe_code(code: str) -> str:
     return code.replace("/", "_").replace("\\", "_").strip() or "unknown"
 
 
-def bar_file(data_dir: Path, code: str) -> Path:
-    return data_dir / "bars" / PERIOD_DAILY / f"adjust-{ADJUST_INDEX}" / f"{safe_code(code)}.parquet"
+def resolve_adjust(period: str) -> str:
+    """Label used in parquet columns and directory names."""
+    if period == PERIOD_DAILY:
+        return ADJUST_INDEX
+    return ADJUST_UNADJUSTED
+
+
+def bar_file(data_dir: Path, code: str, period: str, adjust: str) -> Path:
+    return data_dir / "bars" / period / f"adjust-{adjust}" / f"{safe_code(code)}.parquet"
 
 
 def read_parquet_if_present(path: Path) -> Optional[pd.DataFrame]:
@@ -214,7 +226,7 @@ def read_parquet_if_present(path: Path) -> Optional[pd.DataFrame]:
 
 
 def merge_bars(existing: Optional[pd.DataFrame], fresh: pd.DataFrame) -> pd.DataFrame:
-    """Append new daily bars and keep the latest row for each (code, t)."""
+    """Append new bars and keep the latest row for each (code, t)."""
     if existing is None or existing.empty:
         combined = fresh.copy()
     else:
@@ -252,8 +264,8 @@ def rel_to(path: Path, root: Path) -> str:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Fetch a small Mairui concept/industry catalog and daily index bars "
-            "into local Parquet. No strategy and no orders."
+            "Fetch a small Mairui concept/industry catalog and index bars "
+            "(daily or minute) into local Parquet. No strategy and no orders."
         )
     )
     parser.add_argument(
@@ -266,7 +278,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--bars",
         type=int,
         default=120,
-        help="Latest daily bars per symbol on the first pull (index_history lt). Ignored once a symbol already has a cached bar.",
+        help="Latest bars per symbol on the first pull (index_history lt). Ignored once a symbol already has a cached bar.",
+    )
+    parser.add_argument(
+        "--period",
+        choices=(PERIOD_DAILY, *PERIOD_MINUTE_CHOICES),
+        default=PERIOD_DAILY,
+        help=(
+            "Bar period for index_history: d (daily) or 5/15/30/60 (minutes). "
+            "Minute samples are labeled adjust-n (unadjusted). Default d."
+        ),
     )
     parser.add_argument(
         "--bars-from",
@@ -358,10 +379,18 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     catalog_dir = data_dir / "catalog"
     watermark_path = data_dir / "meta" / "watermarks.parquet"
     error_path = data_dir / "meta" / "bar_errors.parquet"
+    period = args.period
+    adjust = resolve_adjust(period)
 
     print(f"data dir: {data_dir}")
-    print(f"bars from: {args.bars_from}  limit: {args.limit}  period: {PERIOD_DAILY}  adjust: {ADJUST_INDEX}")
-    print("index_history has no dividend argument; files are marked adjust-index.")
+    print(f"bars from: {args.bars_from}  limit: {args.limit}  period: {period}  adjust: {adjust}")
+    if period == PERIOD_DAILY:
+        print("index_history has no dividend argument; daily files are marked adjust-index.")
+    else:
+        print(
+            "minute bars are unadjusted only (labeled adjust-n). "
+            "index_history has no dividend argument; no local forward-adjust converter in this step."
+        )
 
     with Client(licence=licence) as api:
         concept_rows = fetch_records(api, "concept index list", "sectors_list", licence)
@@ -378,7 +407,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             print("warning: no Shenwan level-1 leaves matched concept_tree; check industry_sw1.parquet")
 
         if args.skip_bars:
-            print("skipped daily bars (--skip-bars)")
+            print("skipped bars (--skip-bars)")
             return
 
         if args.bars_from == "concept":
@@ -402,7 +431,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         for index, symbol in enumerate(chosen, start=1):
             code = symbol["code"]
             name = symbol["name"]
-            path = bar_file(data_dir, code)
+            path = bar_file(data_dir, code, period, adjust)
             existing = read_parquet_if_present(path)
             last_time = None
             if existing is not None and "t" in existing.columns and not existing.empty:
@@ -410,8 +439,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             start = yyyymmdd(last_time) if last_time else None
             request_lt = None if start else args.bars
             try:
-                payload = api.index_history(code, PERIOD_DAILY, st=start, lt=request_lt)
-                rows = records_from_payload(payload, f"index_history {code}")
+                payload = api.index_history(code, period, st=start, lt=request_lt)
+                rows = records_from_payload(payload, f"index_history {code} period={period}")
             except Exception as exc:
                 from mairui.exceptions import MairuiAuthError
 
@@ -428,8 +457,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                     fresh = frame_from_records(rows)
                     fresh["code"] = code
                     fresh["name"] = name
-                    fresh["period"] = PERIOD_DAILY
-                    fresh["adjust"] = ADJUST_INDEX
+                    fresh["period"] = period
+                    fresh["adjust"] = adjust
                     fresh["source_method"] = SOURCE_INDEX_HISTORY
                     merged = merge_bars(existing, fresh)
                     write_parquet(merged, path)
@@ -442,8 +471,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                             "code": code,
                             "name": name,
                             "universe": universe,
-                            "period": PERIOD_DAILY,
-                            "adjust": ADJUST_INDEX,
+                            "period": period,
+                            "adjust": adjust,
                             "source_method": SOURCE_INDEX_HISTORY,
                             "first_bar_time": first_bar,
                             "last_bar_time": last_bar,
@@ -474,7 +503,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         print(f"watermarks: {rel_to(watermark_path, REPO_ROOT)}")
     if wrote == 0:
         die(
-            "No daily bars were written. Catalogs are on disk. "
+            "No bars were written. Catalogs are on disk. "
             "If concept codes (*.BKZS) were rejected, rerun with --bars-from index "
             "to confirm the index_history schema against index_list codes.",
             code=1,
