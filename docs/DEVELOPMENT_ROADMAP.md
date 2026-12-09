@@ -28,14 +28,18 @@
 | 事项 | 状态 | 位置 |
 | --- | --- | --- |
 | 架构约定：主程序和数据仓在用户的 Mac mini | 已完成 | `docs/ARCHITECTURE.md`，[PR #1](https://github.com/hunterhantian/tradingbot/pull/1) 已合并 |
-| 技术方案入库 | 已完成 | `main` 的 `tools/mairui-backtrader-plan.md`；`tools` 分支的 `docs/mairui-backtrader-plan.md` |
-| Python 环境骨架、依赖、`.env.example`、麦蕊小样本拉取脚本 | 已写好，未合并 | [PR #2](https://github.com/hunterhantian/tradingbot/pull/2)，分支 `cursor/mairui-sample-fetch-d961` |
-| 麦蕊 licence | 已放在 Mac mini | `/Users/hantian/tradingbot/.env`，纯文本，一行 `MAIRUI_LICENCE=` |
-| Mac mini 上的项目目录 | 不是 git 仓库 | 从 GitHub `main` 的 zip 解压。没有 `.git`。当时没有 Xcode Command Line Tools，`git` 不可用 |
-| 用真实 licence 拉到日线 | 未做 | PR #2 的脚本还不在 Mac mini 上 |
-| 趋势温度、相对强弱的计算公式 | 未定义 | 方案只写了七档名称和双重过滤，没有窗口、阈值、基准 |
+| 技术方案入库 | 已完成 | `tools/mairui-backtrader-plan.md` |
+| Python 环境骨架、依赖、小样本拉取脚本 | 已完成 | PR #2、#3 已合并进 `main`；本机已 zip 同步 |
+| 麦蕊 licence | 已完成 | 本机 `.env`（不进 git） |
+| Mac mini 项目目录 | 部分完成 | 文件已齐；仍不是 git 仓库（无 CLT）。可用 zip 同步 |
+| Python / `.venv` / 官方 SDK | 已完成 | Python 3.13.18 + `mairui==1.2.1` 等 |
+| 麦蕊数据验证（日线小样本） | 已完成 | `data/mairui/bars/d/adjust-index/` |
+| 15 分钟线小样本 | 已完成 | `data/mairui/bars/15/adjust-n/`（不复权 `n`） |
+| 概念指数 `*.BKZS` 行情 | 阻塞 | `index_history` 返回 HTTP 503；改用 `index_list` 代码验证链路 |
+| 趋势温度、相对强弱的计算公式 | 未定义 | 方案只有档位名称，无窗口/阈值 |
 | Backtrader 策略与最小回测 | 未做 | |
-| 15 分钟线 | 未做 | 官方分钟线只支持不复权 `n` |
+
+**当前下一步：第 5 步（定义趋势温度与相对强弱公式，需用户确认）。**
 
 ## 开发顺序
 
@@ -43,39 +47,66 @@
 
 ### 1. 把骨架合进 main，并同步到 Mac mini
 
-- [ ] 审阅并合并 [PR #2](https://github.com/hunterhantian/tradingbot/pull/2)。
-- [ ] 让 Mac mini 上的 `/Users/hantian/tradingbot` 拿到合并后的文件。二选一：安装 Xcode Command Line Tools 后改成 git 仓库再拉取；或重新下载合并后的 `main` zip，覆盖前保留本机 `.env` 和 `data/`。
-- [ ] 确认 `.env` 仍在项目根目录，且没有被提交。
+- [x] 审阅并合并 [PR #2](https://github.com/hunterhantian/tradingbot/pull/2)（以及 roadmap PR #3）。
+- [x] 让 Mac mini 上的 `/Users/hantian/tradingbot` 拿到合并后的文件（zip 同步；保留 `.env`）。
+- [x] 确认 `.env` 仍在项目根目录，且没有被提交。
 
-完成标准：Mac mini 的项目里有 `requirements.txt`、`tools/fetch_mairui_sample.py`、`tools/README.md`，并且 `.env` 还在。
+完成标准：Mac mini 的项目里有 `requirements.txt`、`tools/fetch_mairui_sample.py`、`tools/README.md`，并且 `.env` 还在。**已达成。**
 
 ### 2. 在 Mac mini 装环境
 
-- [ ] Python 3.10 或更高。
-- [ ] 创建 `.venv`，安装 `requirements.txt`（`mairui`、`backtrader`、`pandas`、`pyarrow`、`duckdb`）。
+- [x] Python 3.10 或更高（本机 3.13.18，经 `uv` 安装）。
+- [x] 创建 `.venv`，安装 `requirements.txt`（`mairui`、`backtrader`、`pandas`、`pyarrow`、`duckdb`）。
 
-完成标准：能 import 这些包。
+完成标准：能 import 这些包。**已达成。** 数据调用统一用官方 SDK [MaiRuiApi/mairui](https://github.com/MaiRuiApi/mairui) `1.2.1`。
 
-### 3. 麦蕊数据验证（当前阶段的下一步）
+### 3. 麦蕊数据验证
 
-- [ ] 运行：`python tools/fetch_mairui_sample.py --limit 20 --bars 120`。
-- [ ] 看概念指数清单、申万一级行业清单是否落下。
-- [ ] 看概念指数代码（如 `101076.BKZS`）能否用 `index_history` 拉到日线。
-- [ ] 如果概念代码被拒绝，改跑 `--bars-from index`，用沪深指数列表确认日线字段。
-- [ ] 记下实际字段名（时间、开高低收、成交量等）和复权标记。指数日线接口没有除权参数，脚本把文件标成 `adjust=index`。
-- [ ] 再跑一次，确认增量：已有缓存的代码带上最近一根的日期，按 `(code, t)` 去重。
+- [x] 运行：`python tools/fetch_mairui_sample.py --limit 20 --bars 120`（概念码日线失败，清单已落盘）。
+- [x] 概念指数清单、申万一级行业清单已落下（2257 / 31 行）。
+- [x] 概念指数代码（`*.BKZS`）用 `index_history` **不可用**（HTTP 503）。
+- [x] 改跑 `--bars-from index --limit 20 --bars 120`，沪深指数日线成功。
+- [x] 记下实际字段名与复权标记（见下表；`adjust=index`）。
+- [x] 再跑一次确认增量：带 `st>=最近一天`，按 `(code, t)` 去重后行数仍为 120。
 
-完成标准：至少有一小批真实日线 Parquet，字段清单写回本文件或 `tools/README.md`。申万一级行业代码（如 `sw_mt`）是分类代码，不拿去拉 K 线，除非之后确认它有对应的行情代码。
+完成标准：至少有一小批真实日线 Parquet，字段清单写回本文件或 `tools/README.md`。申万一级 `sw_*` 是分类代码，不拿去拉 K 线。**已达成。**
+
+| 落盘 | 结果 |
+| --- | --- |
+| `catalog/concept_indices.parquet` | 2257 行 |
+| `catalog/industry_sw1.parquet` | 31 行（`sw_*`，不拉 K 线） |
+| `catalog/hs_indices.parquet` | 612 行 |
+| `bars/d/adjust-index/*.parquet` | 20 个指数 × 120 根日线 |
+| `meta/watermarks.parquet` | 20 行水位 |
+
+日线字段（`index_history`，官方 SDK）：
+
+| 字段 | 含义 |
+| --- | --- |
+| `t` | 交易日 |
+| `o` / `h` / `l` / `c` | 开 / 高 / 低 / 收 |
+| `pc` | 昨收 |
+| `v` / `a` | 成交量 / 成交额 |
+| `sf` | 实测为 0.0 |
+| `code` / `name` / `period` / `adjust` / `source_method` | 脚本附加；`period=d`，`adjust=index`，`source_method=index_history` |
+
+更多说明见 [tools/README.md](../tools/README.md)、[docs/MAIRUI_API.md](MAIRUI_API.md)。
 
 ### 4. 补 15 分钟线的小样本
 
-- [ ] 在日线字段确认之后，再加 15 分钟线拉取。仍先 20～50 个指数。
-- [ ] 分钟线按官方口径记为不复权 `n`。
-- [ ] 方案建议前复权。日线可以用前复权 `f`（股票日线）。分钟线的前复权要另做本地换算，这一阶段只记录缺口，不先做换算器。
+- [x] 日线字段确认后，用官方 SDK 拉 15 分钟线：`python tools/fetch_mairui_sample.py --bars-from index --period 15 --limit 20 --bars 120`。
+- [x] 分钟线按官方口径记为不复权 `n`（目录 `bars/15/adjust-n/`，列 `adjust=n`）。
+- [x] 记录前复权缺口：方案建议前复权；股票日线可用 `f`；**分钟线官方只有不复权**，指数 `index_history` 本身也无除权参数。本阶段**不做**本地分钟前复权换算器。
 
-完成标准：15 分钟样本落盘，并写明它是不复权。
+完成标准：15 分钟样本落盘，并写明它是不复权。**已达成。**
 
-### 5. 定义两个指标（写策略之前）
+| 落盘 | 结果 |
+| --- | --- |
+| `bars/15/adjust-n/*.parquet` | 20 个指数 × 120 根 |
+| `t` 形态 | 含时分，如 `2026-12-09 11:30:00` |
+| 字段 | 与日线相同：`t,o,h,l,c,pc,v,a,sf` + 脚本附加列；`period=15`，`adjust=n` |
+
+### 5. 定义两个指标（写策略之前 · 下一步）
 
 这两项需要用户确认，代码不要自行假设公式。
 

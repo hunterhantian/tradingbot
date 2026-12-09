@@ -2,7 +2,9 @@
 
 当前阶段对应 `tools/mairui-backtrader-plan.md` 的起步：装好 Python 环境，把概念指数 / 申万一级行业清单和少量日线拉到本机，确认字段。趋势温度、相对强弱和回测策略还没写。脚本不下单，也不建定时任务。
 
-数据与证书留在跑脚本的这台机器上（见 `docs/ARCHITECTURE.md`）。正式数据仓不要放在共享助手环境里。`.env` 已被 git 忽略。
+API 总览、Postman / 官方 SDK（[MaiRuiApi/mairui](https://github.com/MaiRuiApi/mairui)）/ 官网接口对照、以及本机实测结论见 [docs/MAIRUI_API.md](../docs/MAIRUI_API.md)。
+
+数据与证书留在跑脚本的这台机器上（见 `docs/ARCHITECTURE.md`）。正式数据仓不要放在共享助手环境里。`.env` 已被 git 忽略。licence 不要写进文档或 Postman 仓库副本。
 
 ## 安装（Mac）
 
@@ -43,7 +45,11 @@ MAIRUI_LICENCE=你的证书
 python tools/fetch_mairui_sample.py --limit 20 --bars 120
 ```
 
-计划里的验证区间是 20～50 个指数，例如 `--limit 50`。
+计划里的验证区间是 20～50 个指数，例如 `--limit 50`。拉 15 分钟线（不复权 `n`）：
+
+```bash
+python tools/fetch_mairui_sample.py --bars-from index --period 15 --limit 20 --bars 120
+```
 
 输出在 `data/mairui/`（git 忽略）：
 
@@ -52,6 +58,7 @@ python tools/fetch_mairui_sample.py --limit 20 --bars 120
 | `catalog/concept_indices.parquet` | 概念指数清单，代码字段 `dm`（如 `101076.BKZS`） |
 | `catalog/industry_sw1.parquet` | 申万一级行业节点，代码如 `sw_mt`。这是分类代码，不是 `index_history` 的行情代码，所以本脚本不拿它们去拉 K 线 |
 | `bars/d/adjust-index/<代码>.parquet` | 日线。`adjust` 列为 `index` |
+| `bars/15/adjust-n/<代码>.parquet` | 15 分钟线。`adjust` 列为 `n`（不复权） |
 | `meta/watermarks.parquet` | 每个代码的首尾交易时间、行数、调整标记，供以后增量更新 |
 | `meta/bar_errors.parquet` | 仅在有失败时出现 |
 
@@ -100,6 +107,40 @@ duckdb -c "SELECT code, adjust, last_bar_time, row_count FROM 'data/mairui/meta/
 `index_history(code, period, st=, et=, lt=)` 没有除权参数，指数点位按 `adjust=index` 记在列名和目录 `bars/d/adjust-index/` 里。
 
 股票日线以后再用 `stock_history(code, "d", "f", ...)`。官网日线除权参数：`n` 不复权，`f` 前复权，`b` 后复权，`fr` / `br` 等比复权。分钟线文档只支持 `n`。这一步不做分钟线，也不做分钟复权换算。
+
+## 本机实测（2026-12-09）
+
+调用链路：本机 `.venv` 里的官方 SDK `mairui==1.2.1`（`Client` → `index_list` / `index_history`）。
+
+| 项 | 结果 |
+| --- | --- |
+| 概念指数清单 | 2257 行（`dm/mc/jys`） |
+| 申万一级行业节点 | 31 行（`sw_*` 分类码） |
+| 沪深指数清单 | 612 行 → `catalog/hs_indices.parquet` |
+| `*.BKZS` → `index_history` | HTTP 503，不可用 |
+| `--bars-from index` 日线 | **成功**：20 个指数 × 120 根，`bars/d/adjust-index/` |
+| `--period 15` 分钟线 | **成功**：20 个指数 × 120 根，`bars/15/adjust-n/`（`adjust=n` 不复权） |
+| 增量二次拉取（日线） | 带 `st>=最近一天`，去重后行数仍为 120 |
+
+### 日线 / 15 分钟字段（`index_history`）
+
+| 字段 | 含义（实测） |
+| --- | --- |
+| `t` | 日线如 `2026-12-08`；15 分钟如 `2026-12-09 11:30:00` |
+| `o` / `h` / `l` / `c` | 开 / 高 / 低 / 收 |
+| `pc` | 昨收 |
+| `v` | 成交量 |
+| `a` | 成交额 |
+| `sf` | 实测为 0.0 |
+| `code` / `name` / `period` / `adjust` / `source_method` | 脚本附加；日线 `period=d` + `adjust=index`；分钟 `period=15` + `adjust=n` |
+
+### 复权缺口（第 4 步只记录，不实现）
+
+- 方案倾向前复权；股票日线可用 `stock_history(..., "f")`。
+- **分钟线官方只有不复权 `n`**；指数 `index_history` 路径也无除权参数。
+- 本阶段不写分钟前复权换算器。
+
+字段细节与接口说明以 [docs/MAIRUI_API.md](../docs/MAIRUI_API.md) 为准。
 
 ## 这一步没有做的事
 
