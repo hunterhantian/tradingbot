@@ -1,0 +1,12 @@
+# Python 3.10+. Ranges below were checked against PyPI on 2026-12-09.
+# pandas 3.x, pyarrow 26, and duckdb 2.x require Python >=3.11, so they are capped out.
+# mairui method names used by tools/fetch_mairui_sample.py were checked on 1.2.1.
+
+mairui>=1.2.1,<2
+backtrader>=1.9.78.123
+pandas>=2.2.3,<3
+pyarrow>=18.1,<26
+
+# Query the local Parquet cache. The fetch script does not open a DuckDB file.
+# Example: duckdb -c "SELECT code, last_bar_time, row_count FROM 'data/mairui/meta/watermarks.parquet'"
+duckdb>=1.2.2,<2
