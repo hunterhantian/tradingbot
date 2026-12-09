@@ -8,4 +8,4 @@
 
 Runtime data and secrets stay on the operator's machine, not in git.
 
-麦蕊小样本拉取（环境与数据格式验证，不含策略、不下单）见 [tools/README.md](tools/README.md)。方案说明仍是 [tools/mairui-backtrader-plan.md](tools/mairui-backtrader-plan.md)。
+麦蕊小样本拉取（环境与数据格式验证，不含策略、不下单）见 [tools/README.md](tools/README.md)。麦蕊 API / SDK / Postman 本机使用说明见 [docs/MAIRUI_API.md](docs/MAIRUI_API.md)。方案说明仍是 [tools/mairui-backtrader-plan.md](tools/mairui-backtrader-plan.md)。

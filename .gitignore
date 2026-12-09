@@ -24,3 +24,7 @@ data/
 Thumbs.db
 ehthumbs.db
 Desktop.ini
+
+# Local-only Binance download folder and local MCP config (may contain tokens)
+binance-top200-data/
+.cursor/
